@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const scopes={church:'기독교',general:'일반 인기',all:'전체',library:'내 자료함'};
+const scopes={church:'기독교',general:'일반 인기',all:'전체',library:'내 자료함',planner:'AI 기획실'};
 const topics={official:'수영로교회 콘텐츠 인기 순위',sermon:'인기 설교',theology:'신학 · 성경 · 변증',believer:'성도 · 가나안 성도의 질문',seeker:'비신자의 기독교 질문',gospel:'전도 · 복음',aiChristian:'AI 제작 기독교 콘텐츠',all:'기독교 전체'};
 const typeNames={video:'일반 영상',short:'숏츠 후보',unknown:'미분류'};
 const ideas={official:'우리 채널에서 반응이 좋은 제목·설교자·형식을 비교해 후속 콘텐츠를 기획해 보세요.',sermon:'설교자의 인기뿐 아니라 제목, 본문, 질문, 전달 형식을 비교하세요.',theology:'신학적 정확성을 확인한 뒤, 핵심 질문을 일상 언어로 풀어 보세요.',believer:'신앙 고민과 교회 상처를 실제 목양의 질문으로 연결해 보세요.',seeker:'교회 용어를 일상 언어로 바꾸고 부담 없이 복음을 접할 수 있게 구성하세요.',gospel:'간증이나 일상 질문에서 복음의 핵심으로 자연스럽게 연결해 보세요.',aiChristian:'실제 AI 사용 여부와 저작권, 성경 묘사 및 신학적 정확성을 확인하세요.'};
@@ -27,7 +27,7 @@ function card(v,index,savedItem=null){
 function updateStatus(){if(!data)return;const archive=data.mode==='archive',age=Date.now()-Date.parse(data.updated),mode=data.mode==='live'?'방문 시 갱신 (5분 캐시)':'자동 수집 (4시간 간격)';$('updated').textContent=(notice?notice+' · ':'')+(archive?'API 자료 연결 전':(age>(data.mode==='live'?15*60000:8*3600000)?'갱신 지연 · ':'')+mode+' · 집계 '+dateText(data.updated));}
 function render(){
  filters('scope',scopes,scope,k=>{scope=k;topic=k==='church'?'official':'all';});
- $('rankPanel').hidden=scope==='library';$('libraryPanel').hidden=scope!=='library';if(scope==='library'){updateStatus();renderLibrary();return;}
+ const ai=scope==='planner';$('aiPanel').hidden=!ai;$('rankHeading').hidden=$('info').hidden=$('cards').hidden=ai;$('rankPanel').hidden=scope==='library'||ai;$('libraryPanel').hidden=scope!=='library';if(ai){updateStatus();window.RadarPlanner?.show();return;}if(scope==='library'){updateStatus();renderLibrary();return;}
  $('topics').hidden=scope!=='church';$('topics').style.display=scope==='church'?'':'none';filters('topics',topics,topic,k=>topic=k);
  filters('formats',{video:'일반 영상 순위',short:'숏츠 순위 (후보)',unknown:'미분류'},format,k=>format=k);
  $('formatNote').textContent=format==='short'?'3분 이하 · 실제 Shorts 여부는 확인 필요':format==='video'?'3분 초과 또는 라이브 영상':'길이 정보 미확인';

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import worker from '../ai/worker.mjs';
+const origin='https://leehyesung516.github.io',token='a-very-long-secret-password-1234',env={SITE_ORIGIN:origin,GEMINI_API_KEY:'mock-key',RADAR_ACCESS_TOKEN:token};
+const vid={id:'abcdefghijk',title:'테스트 영상',description:'공개 설명',views:123,format:'short',tags:['seeker']};
+const payload={videos:[vid],count:3,direction:'1인 제작'};
+const call=(data=payload,t=token,o=origin,method='POST')=>worker.fetch(new Request('https://test.workers.dev/plan',{method,headers:{Origin:o,Authorization:'Bearer '+t,'Content-Type':'application/json'},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
+let calls=0;
+globalThis.fetch=async(url,opts)=>{calls++;assert.match(url,/gemini-3.1-flash-lite:generateContent$/);assert.equal(opts.headers['x-goog-api-key'],'mock-key');const body=JSON.parse(opts.body);assert.ok(body.generationConfig.responseSchema);assert.match(body.contents[0].parts[0].text,/abcdefghijk/);return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify({trend:'후보 비교',ideas:[{title:'기도란 무엇인가',content:'복음 소개',references:[{id:'fakevideo01',use:'잘못된 영상'},{id:vid.id,use:'제목 참고'},{id:vid.id,use:'중복'}]},{title:'허위',content:'제안',references:[{id:'fakevideo01'}]}]})}]}}]});};
+assert.equal((await call(payload,'wrong')).status,401);assert.equal((await call(payload,token,'https://evil.example')).status,403);assert.equal((await call({videos:[]})).status,400);assert.equal(calls,0);
+const pre=await call(payload,token,origin,'OPTIONS');assert.equal(pre.status,204);assert.equal(pre.headers.get('Access-Control-Allow-Origin'),origin);
+const result=await call();assert.equal(result.status,200);const out=await result.json();assert.equal(out.ideas.length,1);assert.equal(out.ideas[0].references.length,1);assert.equal(out.ideas[0].references[0].id,vid.id);assert.equal(calls,1);assert.ok(!JSON.stringify(out).includes('mock-key'));globalThis.fetch=async()=>new Response('',{status:429});assert.equal((await call()).status,429);
+console.log('PASS: AI proxy auth, origin, request schema, model call, real-reference allowlist, duplicate rejection, quota errors');
