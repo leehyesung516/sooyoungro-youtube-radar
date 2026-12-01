@@ -1,5 +1,4 @@
 name: YouTube radar
-
 on:
   workflow_dispatch:
   schedule:
@@ -7,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -15,32 +15,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment: github-pages
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: 사이트 파일 준비
+      - name: 웹사이트 ZIP 압축 풀기
         run: |
-          mkdir -p site/data
-          cp index.html app.js config.js example.js style.css icon.png icon.svg site/
-          cp videos.json site/data/
+          mkdir -p radar-build
+          unzip -q radar-site.zip -d radar-build
+          test -f radar-build/site/index.html
+          test -f radar-build/tools/update.mjs
 
       - name: 최신 유튜브 영상 수집
+        working-directory: radar-build
+        run: node tools/update.mjs
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: |
-          if [ -n "$YOUTUBE_API_KEY" ]; then
-            node update.mjs
-          fi
 
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
-      - uses: actions/deploy-pages@v4
+          name: github-pages
+          path: radar-build/site
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: 배포 파일 등록 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages" and .expired == false)] | length' || echo 0)
+            if [ "$count" = "1" ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+
+      - id: publish
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages
