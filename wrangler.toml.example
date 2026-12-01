@@ -4,6 +4,7 @@ compatibility_date = "2026-01-01"
 
 [vars]
 SITE_ORIGIN = "https://YOUR-ACCOUNT.github.io"
+FEED_URL = "https://YOUR-ACCOUNT.github.io/sooyoungro-youtube-radar/data/videos.json"
 
 [[kv_namespaces]]
 binding = "FEED"
