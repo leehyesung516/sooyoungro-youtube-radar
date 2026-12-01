@@ -1,0 +1,46 @@
+name: YouTube radar
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 */4 * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: youtube-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 사이트 파일 준비
+        run: |
+          mkdir -p site/data
+          cp index.html app.js config.js example.js style.css icon.png icon.svg site/
+          cp videos.json site/data/
+
+      - name: 최신 유튜브 영상 수집
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          if [ -n "$YOUTUBE_API_KEY" ]; then
+            node update.mjs
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
