@@ -1,19 +1,21 @@
 name: YouTube radar
 on:
   workflow_dispatch:
+    inputs:
+      collect:
+        description: '새 유튜브 영상 수집 (화면만 업데이트할 때는 체크하지 않음)'
+        type: boolean
+        default: false
   schedule:
     - cron: '19 */4 * * *'
-
 permissions:
   contents: read
   actions: read
   pages: write
   id-token: write
-
 concurrency:
   group: youtube-pages
   cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,26 +24,46 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
       - name: 웹사이트 ZIP 압축 풀기
         run: |
           mkdir -p radar-build
           unzip -q radar-site.zip -d radar-build
           test -f radar-build/site/index.html
           test -f radar-build/tools/update.mjs
-
-      - name: 최신 유튜브 영상 수집
+      - name: 기존 영상 데이터 복구 및 선택적 수집
         working-directory: radar-build
-        run: node tools/update.mjs
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-
+          COLLECT: ${{ github.event_name == 'schedule' || inputs.collect == true }}
+        run: |
+          valid_data() {
+            node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const t=Date.parse(d.updated); if(d.mode!=="api"||!Array.isArray(d.videos)||!d.videos.length||!Number.isFinite(t)||Date.now()-t>29*86400000||t>Date.now()+300000) process.exit(1)' "$1"
+          }
+          mkdir -p site/data
+          if curl -fsSL --retry 2 --max-time 30 "https://leehyesung516.github.io/sooyoungro-youtube-radar/data/videos.json?run=${GITHUB_RUN_ID}" -o /tmp/radar-previous.json && valid_data /tmp/radar-previous.json; then
+            cp /tmp/radar-previous.json site/data/videos.json
+          fi
+          if [ "$COLLECT" = "true" ]; then
+            if node tools/update.mjs && valid_data site/data/videos.json; then
+              echo '새 영상 수집 완료'
+            else
+              echo '::warning::유튜브 수집 실패. 이전 데이터로 배포합니다.'
+              if valid_data /tmp/radar-previous.json; then
+                cp /tmp/radar-previous.json site/data/videos.json
+              else
+                exit 1
+              fi
+            fi
+          fi
+          if ! valid_data site/data/videos.json; then
+            echo '::error::유효한 이전 영상 데이터가 없습니다. 기존 사이트를 유지합니다.'
+            exit 1
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           name: github-pages
           path: radar-build/site
-
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -59,7 +81,6 @@ jobs:
             sleep 5
           done
           exit 1
-
       - id: publish
         uses: actions/deploy-pages@v4
         with:
