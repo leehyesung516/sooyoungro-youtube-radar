@@ -3,11 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       collect:
-        description: '새 유튜브 영상 수집 (화면만 업데이트할 때는 체크하지 않음)'
+        description: '새 영상 전체 수집 (화면만 업데이트할 때는 체크하지 않음)'
         type: boolean
         default: false
   schedule:
-    - cron: '19 */4 * * *'
+    # 08:17 KST every day (23:17 UTC previous day)
+    - cron: '17 23 * * *'
 permissions:
   contents: read
   actions: read
@@ -19,6 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,39 +28,34 @@ jobs:
           node-version: '22'
       - name: 웹사이트 ZIP 압축 풀기
         run: |
-          mkdir -p radar-build
+          mkdir -p radar-build /tmp/radar-cache
           unzip -q radar-site.zip -d radar-build
           test -f radar-build/site/index.html
-          test -f radar-build/tools/update.mjs
-      - name: 기존 영상 데이터 복구 및 선택적 수집
+          test -f radar-build/tools/prepare.mjs
+      - name: 마지막 성공 자료 캐시 복구
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/radar-cache/videos.json
+          key: radar-public-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            radar-public-data-
+      - name: 기존 공개 자료 확인
+        run: |
+          curl -fsSL --retry 2 --max-time 30 "https://leehyesung516.github.io/sooyoungro-youtube-radar/data/videos.json?run=${GITHUB_RUN_ID}" -o /tmp/radar-previous.json || true
+      - name: 전체 수집 및 일일 리포트 생성
         working-directory: radar-build
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           COLLECT: ${{ github.event_name == 'schedule' || inputs.collect == true }}
         run: |
-          valid_data() {
-            node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const t=Date.parse(d.updated); if(d.mode!=="api"||!Array.isArray(d.videos)||!d.videos.length||!Number.isFinite(t)||Date.now()-t>29*86400000||t>Date.now()+300000) process.exit(1)' "$1"
-          }
-          mkdir -p site/data
-          if curl -fsSL --retry 2 --max-time 30 "https://leehyesung516.github.io/sooyoungro-youtube-radar/data/videos.json?run=${GITHUB_RUN_ID}" -o /tmp/radar-previous.json && valid_data /tmp/radar-previous.json; then
-            cp /tmp/radar-previous.json site/data/videos.json
-          fi
-          if [ "$COLLECT" = "true" ]; then
-            if node tools/update.mjs && valid_data site/data/videos.json; then
-              echo '새 영상 수집 완료'
-            else
-              echo '::warning::유튜브 수집 실패. 이전 데이터로 배포합니다.'
-              if valid_data /tmp/radar-previous.json; then
-                cp /tmp/radar-previous.json site/data/videos.json
-              else
-                exit 1
-              fi
-            fi
-          fi
-          if ! valid_data site/data/videos.json; then
-            echo '::error::유효한 이전 영상 데이터가 없습니다. 기존 사이트를 유지합니다.'
-            exit 1
-          fi
+          node tools/prepare.mjs
+          cp site/data/videos.json /tmp/radar-cache/videos.json
+      - name: 공개 데이터 백업
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/radar-cache/videos.json
+          key: radar-public-data-${{ github.run_id }}-${{ github.run_attempt }}
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
